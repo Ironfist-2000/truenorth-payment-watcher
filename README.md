@@ -61,6 +61,16 @@ receive=$(truenorth-cli -rpcwallet=shop getnewaddress)
 python3 watch_payments.py --network mainnet --wallet shop --address "$receive" --confirmations 6
 ```
 
+## Output for other programs
+
+`--json` prints each change as one JSON object per line instead of text, for a shop's own software to read:
+
+```json
+{"event": "target_reached", "txid": "…", "address": "tnorth41…", "amount": "0.12345678", "unit": "tNORTH", "confirmations": 2, "target": 2}
+```
+
+`event` is `seen`, `updated`, `target_reached`, `below_target`, `conflicted` or `dropped` (a payment that is no longer listed; it carries only `txid` and `address`). Amounts are strings so no precision is lost.
+
 ## Polling and restart behavior
 
 - Start the watcher before requesting payment. By default, it includes unconfirmed wallet entries and payments confirmed after the starting tip. Use `--from-height HEIGHT` to replay confirmed history from a specific block. Add `--once` for one poll, or `--interval 15` to change the polling interval.

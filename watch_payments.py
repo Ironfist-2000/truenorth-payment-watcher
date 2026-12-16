@@ -61,26 +61,40 @@ def incoming(rows, addresses):
     return {key: (amount, depths[key]) for key, amount in totals.items()}
 
 
-def report_changes(previous, current, target, unit):
+def report_changes(previous, current, target, unit, as_json=False):
+    """Print what changed since the last poll and return it as events."""
+    events = []
     for key, (amount, depth) in current.items():
         if previous.get(key) == (amount, depth):
             continue
         old_depth = previous.get(key, (0, -1))[1]
         if depth < 0:
-            status = "conflicted"
+            event = "conflicted"
         elif depth >= target > old_depth:
-            status = f"target reached ({target})"
+            event = "target_reached"
         elif old_depth >= target > depth:
-            status = "below target again"
+            event = "below_target"
         else:
-            status = "seen" if key not in previous else "updated"
+            event = "seen" if key not in previous else "updated"
         address, txid = key
-        print(f"{status}: txid={txid} address={address} amount={amount:.8f} {unit} "
-              f"confirmations={depth}", flush=True)
+        events.append({"event": event, "txid": txid, "address": address,
+                       "amount": f"{amount:.8f}", "unit": unit, "confirmations": depth, "target": target})
 
     # A payment can disappear from this view, for example after a chain reorg.
     for address, txid in previous.keys() - current.keys():
-        print(f"no longer listed: txid={txid} address={address}", flush=True)
+        events.append({"event": "dropped", "txid": txid, "address": address})
+
+    for e in events:
+        if as_json:
+            # One JSON object per line, for other programs. Amounts are strings so no precision is lost.
+            print(json.dumps(e), flush=True)
+        elif e["event"] == "dropped":
+            print(f"no longer listed: txid={e['txid']} address={e['address']}", flush=True)
+        else:
+            status = {"target_reached": f"target reached ({target})", "below_target": "below target again"}.get(e["event"], e["event"])
+            print(f"{status}: txid={e['txid']} address={e['address']} amount={e['amount']} {unit} "
+                  f"confirmations={e['confirmations']}", flush=True)
+    return events
 
 
 def load_state(path, args, addresses):
@@ -172,7 +186,7 @@ def watch(args):
             # out, not disappeared: keep it out of the comparison.
             aged = {key: seen for key, seen in previous.items()
                     if key not in current and key not in removed and seen[1] >= args.confirmations}
-            report_changes(previous, {**aged, **current}, args.confirmations, unit)
+            report_changes(previous, {**aged, **current}, args.confirmations, unit, args.json)
             previous, anchor = current, result["lastblock"]
             save_state(args.state, args, addresses, anchor, previous)
         if args.once:
@@ -193,6 +207,7 @@ def main():
     parser.add_argument("--cli-arg", action="append", default=[], metavar="OPTION",
                         help="extra truenorth-cli option, such as -rpcport=19554; repeat for more")
     parser.add_argument("--state", help="file that keeps the watcher's place, so a restart repeats nothing")
+    parser.add_argument("--json", action="store_true", help="print each change as one JSON object per line")
     parser.add_argument("--once", action="store_true", help="poll once and exit")
     args = parser.parse_args()
     if args.confirmations < 1:
