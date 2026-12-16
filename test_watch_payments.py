@@ -37,7 +37,8 @@ class WatcherTests(unittest.TestCase):
 
     def test_wallet_rpc_arguments_and_history_anchor(self):
         args = SimpleNamespace(network="testnet4", wallet="test", address=["input"], cli="core-cli",
-                               datadir="data folder", from_height=20, confirmations=2, once=True)
+                               datadir="data folder", cli_arg=["-rpcport=19554"], from_height=20, confirmations=2,
+                               once=True)
         chain = dict(chain="testnet4", initialblockdownload=False, blocks=30, bestblockhash="tip")
         calls = [chain, dict(ismine=False, iswatchonly=True, address="watched"), "block19",
                  dict(transactions=[payment(depth=2)])]
@@ -46,7 +47,7 @@ class WatcherTests(unittest.TestCase):
             watch(args)
         self.assertEqual(core.call_args_list[2].args[1:], ("getblockhash", 19))
         self.assertEqual(core.call_args.args, (
-            ["core-cli", "-rpcwallet=test", "-testnet4", "-datadir=data folder"],
+            ["core-cli", "-rpcwallet=test", "-testnet4", "-datadir=data folder", "-rpcport=19554"],
             "listsinceblock", "block19",
         ))
         self.assertIn("target reached (2)", output.getvalue())

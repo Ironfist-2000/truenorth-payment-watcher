@@ -2,7 +2,7 @@
 
 Watch one or more receive addresses in a local TrueNorth Core wallet. The script prints the transaction ID, address, amount and confirmation count. It reports when a payment reaches the confirmation target and when a chain reorganization drops a previously observed payment below it. It adds multiple outputs to the same address within one transaction and uses decimal amounts to preserve all eight places.
 
-Requires Python 3.9 or later, with only the standard library, and a running, synced [TrueNorth Core](https://github.com/truenorth-project/truenorth/releases) node. Put `truenorth-cli` on your `PATH` or supply `--cli` with its full path. The CLI uses Core's local RPC cookie. Keep RPC local and run the watcher as the same OS user as the node. If the node uses a custom data directory, pass `--datadir` to the watcher and `-datadir=...` to the setup commands.
+Requires Python 3.9 or later, with only the standard library, and a running, synced [TrueNorth Core](https://github.com/truenorth-project/truenorth/releases) node. Put `truenorth-cli` on your `PATH` or supply `--cli` with its full path. The CLI uses Core's local RPC cookie. Keep RPC local and run the watcher as the same OS user as the node. If the node uses a custom data directory, pass `--datadir` to the watcher and `-datadir=...` to the setup commands. Any other option the CLI needs to reach the node, such as a non-default RPC port, goes in `--cli-arg`, once per option: `--cli-arg=-rpcport=19554`.
 
 ## Try it on testnet4
 

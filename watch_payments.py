@@ -83,6 +83,8 @@ def watch(args):
         command.append(f"-{args.network}")
     if args.datadir:
         command.append(f"-datadir={args.datadir}")
+    # Anything else the CLI needs to reach the node, such as -rpcport or -conf.
+    command += args.cli_arg
 
     chain = rpc(command, "getblockchaininfo")
     if chain["initialblockdownload"]:
@@ -136,6 +138,8 @@ def main():
     parser.add_argument("--from-height", type=int, help="include wallet history from this block height")
     parser.add_argument("--cli", default="truenorth-cli", help="path to truenorth-cli if outside PATH")
     parser.add_argument("--datadir", help="Core data directory if outside the default location")
+    parser.add_argument("--cli-arg", action="append", default=[], metavar="OPTION",
+                        help="extra truenorth-cli option, such as -rpcport=19554; repeat for more")
     parser.add_argument("--once", action="store_true", help="poll once and exit")
     args = parser.parse_args()
     if args.confirmations < 1:
