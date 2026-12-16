@@ -71,6 +71,17 @@ python3 watch_payments.py --network mainnet --wallet shop --address "$receive" -
 
 `event` is `seen`, `updated`, `target_reached`, `below_target`, `conflicted` or `dropped` (a payment that is no longer listed; it carries only `txid` and `address`). Amounts are strings so no precision is lost.
 
+## Acting on a payment
+
+`--exec COMMAND` runs a command each time a payment reaches the confirmation target, for example to mark an order paid. The command runs without a shell, and gets the payment in its environment: `TN_TXID`, `TN_ADDRESS`, `TN_AMOUNT` (exact, as text), `TN_UNIT`, `TN_CONFIRMATIONS`, `TN_NETWORK` and `TN_EVENT`. Nothing from the chain is put into the command line itself.
+
+```bash
+python3 watch_payments.py --network testnet4 --wallet tn-demo --address "$receive" --confirmations 2 \
+    --state watch-state.json --exec "python3 mark_paid.py"
+```
+
+A failing command is reported and the watcher carries on; it is stopped after 60 seconds. A payment that a reorganisation takes back below the target and that then reaches it again runs the command again, so make the handler safe to repeat (for example, record the txid and skip ones already handled). With `--state`, a restart does not run it again for payments already handled.
+
 ## Polling and restart behavior
 
 - Start the watcher before requesting payment. By default, it includes unconfirmed wallet entries and payments confirmed after the starting tip. Use `--from-height HEIGHT` to replay confirmed history from a specific block. Add `--once` for one poll, or `--interval 15` to change the polling interval.

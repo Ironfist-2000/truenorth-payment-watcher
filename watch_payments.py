@@ -7,6 +7,7 @@ from decimal import Decimal
 import json
 import math
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -95,6 +96,20 @@ def report_changes(previous, current, target, unit, as_json=False):
             print(f"{status}: txid={e['txid']} address={e['address']} amount={e['amount']} {unit} "
                   f"confirmations={e['confirmations']}", flush=True)
     return events
+
+
+def run_hook(command, event, network):
+    """Run the --exec command for a payment that reached its target. The command
+    runs without a shell and gets the payment in environment variables, so no
+    value from the chain ever becomes part of a command line. A failure is
+    reported and the watcher carries on."""
+    env = dict(os.environ, TN_EVENT=event["event"], TN_TXID=event["txid"], TN_ADDRESS=event["address"],
+               TN_AMOUNT=event["amount"], TN_UNIT=event["unit"], TN_CONFIRMATIONS=str(event["confirmations"]),
+               TN_NETWORK=network)
+    try:
+        subprocess.run(shlex.split(command, posix=os.name != "nt"), env=env, check=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"--exec failed for {event['txid']}: {error}", file=sys.stderr, flush=True)
 
 
 def load_state(path, args, addresses):
@@ -186,7 +201,11 @@ def watch(args):
             # out, not disappeared: keep it out of the comparison.
             aged = {key: seen for key, seen in previous.items()
                     if key not in current and key not in removed and seen[1] >= args.confirmations}
-            report_changes(previous, {**aged, **current}, args.confirmations, unit, args.json)
+            events = report_changes(previous, {**aged, **current}, args.confirmations, unit, args.json)
+            if args.exec:
+                for event in events:
+                    if event["event"] == "target_reached":
+                        run_hook(args.exec, event, args.network)
             previous, anchor = current, result["lastblock"]
             save_state(args.state, args, addresses, anchor, previous)
         if args.once:
@@ -208,6 +227,9 @@ def main():
                         help="extra truenorth-cli option, such as -rpcport=19554; repeat for more")
     parser.add_argument("--state", help="file that keeps the watcher's place, so a restart repeats nothing")
     parser.add_argument("--json", action="store_true", help="print each change as one JSON object per line")
+    parser.add_argument("--exec", metavar="COMMAND",
+                        help="run COMMAND when a payment reaches the target; it gets TN_TXID, TN_ADDRESS, TN_AMOUNT, "
+                             "TN_UNIT, TN_CONFIRMATIONS, TN_NETWORK and TN_EVENT in its environment")
     parser.add_argument("--once", action="store_true", help="poll once and exit")
     args = parser.parse_args()
     if args.confirmations < 1:
