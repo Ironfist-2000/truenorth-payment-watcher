@@ -64,7 +64,8 @@ python3 watch_payments.py --network mainnet --wallet shop --address "$receive" -
 ## Polling and restart behavior
 
 - Start the watcher before requesting payment. By default, it includes unconfirmed wallet entries and payments confirmed after the starting tip. Use `--from-height HEIGHT` to replay confirmed history from a specific block. Add `--once` for one poll, or `--interval 15` to change the polling interval.
-- The example keeps its last view in memory and polls a fixed block anchor. Long runs or older backfills increase the amount of wallet history scanned per poll. Restarts can repeat messages if history is replayed.
+- Each poll reads only recent wallet history: payments below the confirmation target, plus six more blocks so a reorganisation that takes a payment back below the target is still reported. A long run stays as fast as a short one, and a `--from-height` backfill is read once.
+- Add `--state FILE` to keep the watcher's place between runs: after a restart it carries on from the last poll without repeating messages. A state file only fits the network, wallet, addresses and target it was made with; the watcher refuses it otherwise.
 - A zero-confirmation entry is a wallet observation. A wallet can retain it after it leaves the mempool. A payment with negative confirmations conflicts with another transaction. Mining rewards are excluded. Use a fresh receive address per invoice and validate the expected amount and confirmation count before fulfillment. An application should persist invoice state and process repeats safely.
 
 ## Tests and references

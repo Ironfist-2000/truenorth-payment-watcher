@@ -6,9 +6,15 @@ from collections import defaultdict
 from decimal import Decimal
 import json
 import math
+import os
 import subprocess
 import sys
 import time
+
+# Blocks kept in view past the confirmation target. A payment that reached the
+# target is re-read until it is this much deeper, so a reorganisation that
+# takes its confirmations back below the target is still reported.
+REORG_WINDOW = 6
 
 
 class CoreError(Exception):
@@ -77,6 +83,36 @@ def report_changes(previous, current, target, unit):
         print(f"no longer listed: txid={txid} address={address}", flush=True)
 
 
+def load_state(path, args, addresses):
+    """(anchor, previous view) saved by an earlier run, or None without a state file."""
+    if not path or not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        saved = json.load(f)
+    # A state file only fits the same wallet, network, addresses and target.
+    if saved.get("version") != 1 or saved["watch"] != watched(args, addresses):
+        raise CoreError(f"{path} was written for another network, wallet, address list or target. "
+                        f"Use another --state file, or delete this one to start over.")
+    previous = {(address, txid): (Decimal(amount), depth) for address, txid, amount, depth in saved["payments"]}
+    return saved["anchor"], previous
+
+
+def save_state(path, args, addresses, anchor, current):
+    """Write the anchor and what has been reported, replacing the file in one step."""
+    if not path:
+        return
+    payments = [[address, txid, str(amount), depth] for (address, txid), (amount, depth) in sorted(current.items())]
+    temp = f"{path}.tmp"
+    with open(temp, "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "watch": watched(args, addresses), "anchor": anchor, "payments": payments}, f, indent=1)
+    os.replace(temp, path)
+
+
+def watched(args, addresses):
+    return {"network": args.network, "wallet": args.wallet, "addresses": sorted(addresses),
+            "confirmations": args.confirmations}
+
+
 def watch(args):
     command = [args.cli, f"-rpcwallet={args.wallet}"]
     if args.network != "mainnet":
@@ -99,30 +135,46 @@ def watch(args):
             raise CoreError(f"Address is not tracked by wallet {args.wallet}: {address}")
         addresses.add(info["address"])
 
-    # Use a fixed anchor so a payment remains visible as confirmations change.
-    # Without a backfill height, include pending payments and new blocks only.
-    height = args.from_height
-    if height is not None and height > chain["blocks"]:
-        raise CoreError(f"Start height {height} is above the chain tip {chain['blocks']}")
-    anchor = None if height == 0 else (
-        chain["bestblockhash"] if height is None else rpc(command, "getblockhash", height - 1)
-    )
-    query = () if anchor is None else (anchor,)
     unit = "NORTH" if args.network == "mainnet" else "tNORTH"
-    previous = {}
+    state = load_state(args.state, args, addresses)
+    if state:
+        # Carry on where the last run stopped: nothing already reported is repeated.
+        anchor, previous = state
+        print(f"Resuming from {args.state}", file=sys.stderr, flush=True)
+    else:
+        # Without a backfill height, include pending payments and new blocks only.
+        height = args.from_height
+        if height is not None and height > chain["blocks"]:
+            raise CoreError(f"Start height {height} is above the chain tip {chain['blocks']}")
+        anchor = "" if height == 0 else (
+            chain["bestblockhash"] if height is None else rpc(command, "getblockhash", height - 1)
+        )
+        previous = {}
+    # listsinceblock returns everything after the anchor, and as lastblock the
+    # block this many confirmations deep. Moving the anchor to it each poll keeps
+    # every payment below the target (plus REORG_WINDOW) in view while older
+    # history is never read again, so a long run stays as fast as a short one.
+    window = args.confirmations + REORG_WINDOW
     print(f"Watching {len(addresses)} address(es) on {args.network}, "
           f"target={args.confirmations}", file=sys.stderr, flush=True)
     while True:
         try:
-            rows = rpc(command, "listsinceblock", *query)["transactions"]
-            current = incoming(rows, addresses)
+            result = rpc(command, "listsinceblock", anchor, window)
+            current = incoming(result["transactions"], addresses)
+            # Payments the node took back in a reorganisation deeper than the anchor.
+            removed = incoming(result.get("removed", []), addresses)
         except CoreError as error:
             if args.once:
                 raise
             print(f"Poll failed, will retry: {error}", file=sys.stderr, flush=True)
         else:
-            report_changes(previous, current, args.confirmations, unit)
-            previous = current
+            # A payment that passed the target and then left the window has aged
+            # out, not disappeared: keep it out of the comparison.
+            aged = {key: seen for key, seen in previous.items()
+                    if key not in current and key not in removed and seen[1] >= args.confirmations}
+            report_changes(previous, {**aged, **current}, args.confirmations, unit)
+            previous, anchor = current, result["lastblock"]
+            save_state(args.state, args, addresses, anchor, previous)
         if args.once:
             return
         time.sleep(args.interval)
@@ -140,6 +192,7 @@ def main():
     parser.add_argument("--datadir", help="Core data directory if outside the default location")
     parser.add_argument("--cli-arg", action="append", default=[], metavar="OPTION",
                         help="extra truenorth-cli option, such as -rpcport=19554; repeat for more")
+    parser.add_argument("--state", help="file that keeps the watcher's place, so a restart repeats nothing")
     parser.add_argument("--once", action="store_true", help="poll once and exit")
     args = parser.parse_args()
     if args.confirmations < 1:
